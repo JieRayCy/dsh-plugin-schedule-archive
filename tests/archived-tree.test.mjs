@@ -116,4 +116,7 @@ test('groupSessionsByDate buckets recent 7 days daily and older sessions by mont
     enGroups.map(g => g.label),
     ['Today · 12/28', 'Yesterday · 12/27', '12/25 · Fri', '2026-12 (Earlier)', '2026-11', 'Unknown date'],
   )
+
+  const future = [{ id: 'f1', updatedAt: new Date(2026, 11, 29, 8, 0, 0).getTime() }]
+  assert.equal(groupSessionsByDate(future, ref, true)[0].label, '12/29 · 周二')
 })

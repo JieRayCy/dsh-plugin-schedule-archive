@@ -58,8 +58,15 @@ function readStoredMap(key) {
   return {}
 }
 
+var ARCHIVED_DATE_GROUPS_LIMIT = 120
+
 function writeStoredMap(key, map) {
   try {
+    var keys = Object.keys(map)
+    while (keys.length > ARCHIVED_DATE_GROUPS_LIMIT) {
+      var oldest = keys.shift()
+      if (oldest !== undefined) delete map[oldest]
+    }
     window.localStorage.setItem(key, JSON.stringify(map))
   } catch {
     // Ignore storage restrictions.
@@ -156,7 +163,7 @@ export function groupSessionsByDate(sessions, referenceNow, zhOverride) {
       var diffDays = Math.round((todayStart - sessionDayStart) / dayMs)
       var m = date.getMonth() + 1
       var d = date.getDate()
-      if (diffDays <= 0) {
+      if (diffDays === 0) {
         key = 'day:' + date.getFullYear() + '-' + pad2(m) + '-' + pad2(d)
         label = (zh ? '今天 · ' : 'Today · ') + m + '/' + d
         kind = 'day'
@@ -164,7 +171,7 @@ export function groupSessionsByDate(sessions, referenceNow, zhOverride) {
         key = 'day:' + date.getFullYear() + '-' + pad2(m) + '-' + pad2(d)
         label = (zh ? '昨天 · ' : 'Yesterday · ') + m + '/' + d
         kind = 'day'
-      } else if (diffDays < 7) {
+      } else if (diffDays > -7 && diffDays < 7) {
         key = 'day:' + date.getFullYear() + '-' + pad2(m) + '-' + pad2(d)
         label = m + '/' + d + ' · ' + weekdays[date.getDay()]
         kind = 'day'
@@ -389,6 +396,7 @@ export function createArchivedSectionComponent(React, ctx) {
     var toggleDateGroup = function (compositeKey, currentlyExpanded) {
       setDateGroupOverrides(function (prev) {
         var next = Object.assign({}, prev)
+        delete next[compositeKey]
         next[compositeKey] = !currentlyExpanded
         writeStoredMap(ARCHIVED_DATE_GROUPS_STORAGE_KEY, next)
         return next
