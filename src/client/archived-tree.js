@@ -1,5 +1,6 @@
 var ARCHIVED_OPEN_STORAGE_KEY = 'dsh-schedule-archive:section-open'
 var ARCHIVED_GROUPS_STORAGE_KEY = 'dsh-schedule-archive:groups'
+var ARCHIVED_DATE_GROUPS_STORAGE_KEY = 'dsh-schedule-archive:date-groups'
 
 function readStoredBool(key, fallback) {
   try {
@@ -44,6 +45,27 @@ function writeStoredSet(key, set) {
   }
 }
 
+function readStoredMap(key) {
+  try {
+    var raw = window.localStorage.getItem(key)
+    if (raw) {
+      var parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed
+    }
+  } catch {
+    // Ignore storage restrictions.
+  }
+  return {}
+}
+
+function writeStoredMap(key, map) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(map))
+  } catch {
+    // Ignore storage restrictions.
+  }
+}
+
 function isZhLocale() {
   var lang = typeof document !== 'undefined' && document.documentElement
     ? String(document.documentElement.lang || '')
@@ -79,6 +101,91 @@ export function formatShortDate(timestamp, referenceNow) {
   var m = String(date.getMonth() + 1)
   var d = String(date.getDate())
   return m + '/' + d
+}
+
+function formatClockTime(timestamp) {
+  if (!timestamp || typeof timestamp !== 'number') return ''
+  var date = new Date(timestamp)
+  if (Number.isNaN(date.getTime())) return ''
+  return String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0')
+}
+
+function pad2(value) {
+  return String(value).padStart(2, '0')
+}
+
+function startOfLocalDay(date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+}
+
+var ZH_WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+var EN_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+/**
+ * Group sorted sessions into date buckets: daily for the last 7 days, monthly older than 7 days.
+ * @param {Array} sessions Sessions sorted newest-first.
+ * @param {number} [referenceNow] Optional epoch ms for deterministic tests.
+ * @param {boolean} [zhOverride] Optional locale override for deterministic tests.
+ */
+export function groupSessionsByDate(sessions, referenceNow, zhOverride) {
+  var list = Array.isArray(sessions) ? sessions : []
+  if (list.length === 0) return []
+  var now = referenceNow !== undefined ? new Date(referenceNow) : new Date()
+  var todayStart = startOfLocalDay(now)
+  var zh = typeof zhOverride === 'boolean' ? zhOverride : isZhLocale()
+  var weekdays = zh ? ZH_WEEKDAYS : EN_WEEKDAYS
+  var dayMs = 86400000
+  var buckets = []
+  var byKey = Object.create(null)
+
+  for (var i = 0; i < list.length; i += 1) {
+    var session = list[i]
+    var ts = typeof session.updatedAt === 'number' ? session.updatedAt : 0
+    var date = ts > 0 ? new Date(ts) : null
+    var valid = date !== null && !Number.isNaN(date.getTime())
+    var key
+    var label
+    var kind
+
+    if (!valid) {
+      key = 'unknown'
+      label = zh ? '未知时间' : 'Unknown date'
+      kind = 'month'
+    } else {
+      var sessionDayStart = startOfLocalDay(date)
+      var diffDays = Math.round((todayStart - sessionDayStart) / dayMs)
+      var m = date.getMonth() + 1
+      var d = date.getDate()
+      if (diffDays <= 0) {
+        key = 'day:' + date.getFullYear() + '-' + pad2(m) + '-' + pad2(d)
+        label = (zh ? '今天 · ' : 'Today · ') + m + '/' + d
+        kind = 'day'
+      } else if (diffDays === 1) {
+        key = 'day:' + date.getFullYear() + '-' + pad2(m) + '-' + pad2(d)
+        label = (zh ? '昨天 · ' : 'Yesterday · ') + m + '/' + d
+        kind = 'day'
+      } else if (diffDays < 7) {
+        key = 'day:' + date.getFullYear() + '-' + pad2(m) + '-' + pad2(d)
+        label = m + '/' + d + ' · ' + weekdays[date.getDay()]
+        kind = 'day'
+      } else {
+        key = 'month:' + date.getFullYear() + '-' + pad2(m)
+        var sameMonth = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth()
+        label = date.getFullYear() + '-' + pad2(m) + (sameMonth ? (zh ? ' (更早)' : ' (Earlier)') : '')
+        kind = 'month'
+      }
+    }
+
+    var bucket = byKey[key]
+    if (!bucket) {
+      bucket = { key: key, label: label, kind: kind, sessions: [] }
+      byKey[key] = bucket
+      buckets.push(bucket)
+    }
+    bucket.sessions.push(session)
+  }
+
+  return buckets
 }
 
 export function currentMainSessionId(sessionList) {
@@ -226,6 +333,9 @@ export function createArchivedSectionComponent(React, ctx) {
     var [expandedGroups, setExpandedGroups] = React.useState(function () {
       return readStoredSet(ARCHIVED_GROUPS_STORAGE_KEY)
     })
+    var [dateGroupOverrides, setDateGroupOverrides] = React.useState(function () {
+      return readStoredMap(ARCHIVED_DATE_GROUPS_STORAGE_KEY)
+    })
     var [searchOpen, setSearchOpen] = React.useState(false)
     var [query, setQuery] = React.useState('')
     var [restoringIds, setRestoringIds] = React.useState(function () { return new Set() })
@@ -272,6 +382,15 @@ export function createArchivedSectionComponent(React, ctx) {
         if (next.has(key)) next.delete(key)
         else next.add(key)
         writeStoredSet(ARCHIVED_GROUPS_STORAGE_KEY, next)
+        return next
+      })
+    }
+
+    var toggleDateGroup = function (compositeKey, currentlyExpanded) {
+      setDateGroupOverrides(function (prev) {
+        var next = Object.assign({}, prev)
+        next[compositeKey] = !currentlyExpanded
+        writeStoredMap(ARCHIVED_DATE_GROUPS_STORAGE_KEY, next)
         return next
       })
     }
@@ -400,6 +519,7 @@ export function createArchivedSectionComponent(React, ctx) {
       ),
       sectionOpen && derived.groups.map(function (group) {
         var isExpanded = isSearching || expandedGroups.has(group.key) || group.key === currentGroupKey
+        var dateBuckets = isExpanded ? groupSessionsByDate(group.sessions) : []
         return React.createElement(
           'div',
           { key: group.key },
@@ -422,44 +542,77 @@ export function createArchivedSectionComponent(React, ctx) {
           ),
           isExpanded && React.createElement(
             'div',
-            { className: 'dsh-schedule-archive-list', role: 'group', 'aria-label': group.label },
-            group.sessions.map(function (session) {
-              var selected = session.id === currentId
-              var label = session.displayTitle || session.title || session.id
-              var restoring = restoringIds.has(session.id)
+            { className: 'dsh-schedule-archive-children', role: 'group', 'aria-label': group.label },
+            dateBuckets.map(function (bucket, bucketIndex) {
+              var compositeKey = group.key + '::' + bucket.key
+              var containsCurrent = Boolean(currentId) && bucket.sessions.some(function (s) { return s.id === currentId })
+              var hasOverride = Object.prototype.hasOwnProperty.call(dateGroupOverrides, compositeKey)
+              var isDateExpanded = isSearching || containsCurrent || (hasOverride ? Boolean(dateGroupOverrides[compositeKey]) : bucketIndex === 0)
               return React.createElement(
                 'div',
-                {
-                  key: session.id,
-                  role: 'button',
-                  tabIndex: 0,
-                  className: 'dsh-schedule-archive-row' + (selected ? ' is-selected' : ''),
-                  title: label,
-                  onClick: function () { ctx.uiWorkspace.openSession(session.id) },
-                  onKeyDown: function (e) {
-                    if (e.target !== e.currentTarget) return
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      ctx.uiWorkspace.openSession(session.id)
-                    }
-                  },
-                },
-                React.createElement('span', { className: 'dsh-schedule-archive-title' }, label),
-                React.createElement('span', { className: 'dsh-schedule-archive-time' }, formatShortDate(session.updatedAt)),
+                { key: bucket.key },
                 React.createElement(
                   'button',
                   {
                     type: 'button',
-                    className: 'dsh-schedule-archive-unarchive',
-                    disabled: restoring,
-                    title: archivedLabel('取消归档', 'Unarchive'),
-                    'aria-label': archivedLabel('取消归档', 'Unarchive'),
-                    onClick: function (e) { handleUnarchive(e, session.id) },
+                    className: 'dsh-schedule-archive-date-group',
+                    'aria-expanded': isDateExpanded,
+                    onClick: function () { toggleDateGroup(compositeKey, isDateExpanded) },
                   },
-                  makeSvgIcon(React, null, '0 0 16 16', [
-                    React.createElement('path', { key: 'p1', d: 'M4.5 5.5H10a3 3 0 0 1 0 6H6.5' }),
-                    React.createElement('path', { key: 'p2', d: 'M6.2 3.4 3.8 5.5l2.4 2.1' }),
-                  ])
+                  makeSvgIcon(React, 'dsh-schedule-archive-chevron' + (isDateExpanded ? ' is-open' : ''), '0 0 16 16', [
+                    React.createElement('path', { key: 'p', d: 'M6 4l4 4-4 4' }),
+                  ]),
+                  makeSvgIcon(React, 'dsh-schedule-archive-calendar', '0 0 16 16', [
+                    React.createElement('rect', { key: 'r', x: '2.2', y: '3.2', width: '11.6', height: '10.6', rx: '1.8' }),
+                    React.createElement('path', { key: 'l', d: 'M5 1.8v2.4M11 1.8v2.4M2.4 6.5h11.2' }),
+                  ]),
+                  React.createElement('span', { className: 'dsh-schedule-archive-date-label', title: bucket.label }, bucket.label),
+                  React.createElement('span', { className: 'dsh-schedule-archive-date-count' }, String(bucket.sessions.length))
+                ),
+                isDateExpanded && React.createElement(
+                  'div',
+                  { className: 'dsh-schedule-archive-list', role: 'group', 'aria-label': bucket.label },
+                  bucket.sessions.map(function (session) {
+                    var selected = session.id === currentId
+                    var label = session.displayTitle || session.title || session.id
+                    var restoring = restoringIds.has(session.id)
+                    var rowTime = bucket.kind === 'day' ? formatClockTime(session.updatedAt) : formatShortDate(session.updatedAt)
+                    return React.createElement(
+                      'div',
+                      {
+                        key: session.id,
+                        role: 'button',
+                        tabIndex: 0,
+                        className: 'dsh-schedule-archive-row' + (selected ? ' is-selected' : ''),
+                        title: label,
+                        onClick: function () { ctx.uiWorkspace.openSession(session.id) },
+                        onKeyDown: function (e) {
+                          if (e.target !== e.currentTarget) return
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            ctx.uiWorkspace.openSession(session.id)
+                          }
+                        },
+                      },
+                      React.createElement('span', { className: 'dsh-schedule-archive-title' }, label),
+                      React.createElement('span', { className: 'dsh-schedule-archive-time' }, rowTime),
+                      React.createElement(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'dsh-schedule-archive-unarchive',
+                          disabled: restoring,
+                          title: archivedLabel('取消归档', 'Unarchive'),
+                          'aria-label': archivedLabel('取消归档', 'Unarchive'),
+                          onClick: function (e) { handleUnarchive(e, session.id) },
+                        },
+                        makeSvgIcon(React, null, '0 0 16 16', [
+                          React.createElement('path', { key: 'p1', d: 'M4.5 5.5H10a3 3 0 0 1 0 6H6.5' }),
+                          React.createElement('path', { key: 'p2', d: 'M6.2 3.4 3.8 5.5l2.4 2.1' }),
+                        ])
+                      )
+                    )
+                  })
                 )
               )
             })

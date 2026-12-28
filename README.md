@@ -12,7 +12,7 @@ DeepSeek Harness（`dsh`）插件，打通「定时任务运行 -> 会话自动�
 
 - **`set_session_title` 宿主工具**：允许定时任务在运行结束时将当前会话重命名为简洁的任务结论或摘要标题。
 - **完成后自动归档**：监听由定时任务触发的运行（`[SCHEDULE REMINDER]`），在会话进入空闲状态后自动将其归档（跳过固定目标会话，并在启动时扫描补齐此前未归档的定时任务会话）。
-- **侧边栏归档目录树**：在展开侧边栏的 **Workspaces** 下方渲染无边框的 **Archived / 已归档** 分组区，按工作区聚合，支持行内筛选搜索、只读查看与一键取消归档（`↩`）。
+- **侧边栏归档目录树**：在展开侧边栏的 **Workspaces** 下方渲染无边框的 **Archived / 已归档** 分组区，按「工作区 → 日期（近 7 天按日、7 天前按月）」三级阶梯右缩进聚合，支持行内筛选搜索、只读查看与一键取消归档（`↩`）。
 
 ### 目录结构
 
@@ -63,7 +63,7 @@ DeepSeek Harness (`dsh`) plugin that closes the loop on scheduled task runs and 
 
 - **`set_session_title` host tool**: lets scheduled runs rename their session to a concise task result or summary.
 - **Auto-archive on completion**: watches scheduled task runs (`[SCHEDULE REMINDER]`) and archives each session once idle (skipping fixed target sessions, sweeping unarchived scheduled sessions on startup).
-- **Sidebar archived tree**: renders a borderless **Archived / 已归档** section directly below **Workspaces** in the expanded sidebar, grouped by workspace with inline search, read-only viewing, and one-click unarchive (`↩`).
+- **Sidebar archived tree**: renders a borderless **Archived / 已归档** section directly below **Workspaces** in the expanded sidebar, grouped by workspace and date (daily for the last 7 days, monthly beyond 7 days) with stepped indentation, inline search, read-only viewing, and one-click unarchive (`↩`).
 
 ### Project Structure
 

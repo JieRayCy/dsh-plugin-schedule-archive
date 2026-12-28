@@ -4,6 +4,7 @@ import {
   buildArchivedGroups,
   currentMainSessionId,
   formatShortDate,
+  groupSessionsByDate,
   pathBasename,
 } from '../src/client/archived-tree.js'
 
@@ -84,4 +85,35 @@ test('formatShortDate formats same-day as HH:mm and older dates as M/D', () => {
   assert.equal(formatShortDate(sameDay, ref), '09:05')
   assert.equal(formatShortDate(earlier, ref), '12/25')
   assert.equal(pathBasename('/home/user/docs/'), 'docs')
+})
+
+test('groupSessionsByDate buckets recent 7 days daily and older sessions by month', () => {
+  const ref = new Date(2026, 11, 28, 19, 30, 0).getTime()
+  const sessions = [
+    { id: 't1', updatedAt: new Date(2026, 11, 28, 18, 0, 0).getTime() },
+    { id: 'y1', updatedAt: new Date(2026, 11, 27, 15, 0, 0).getTime() },
+    { id: 'd3', updatedAt: new Date(2026, 11, 25, 11, 0, 0).getTime() },
+    { id: 'm1', updatedAt: new Date(2026, 11, 10, 9, 0, 0).getTime() },
+    { id: 'm2', updatedAt: new Date(2026, 10, 20, 8, 0, 0).getTime() },
+    { id: 'u1', updatedAt: 0 },
+  ]
+
+  const zhGroups = groupSessionsByDate(sessions, ref, true)
+  assert.deepEqual(
+    zhGroups.map(g => ({ key: g.key, label: g.label, kind: g.kind, ids: g.sessions.map(s => s.id) })),
+    [
+      { key: 'day:2026-12-28', label: '今天 · 12/28', kind: 'day', ids: ['t1'] },
+      { key: 'day:2026-12-27', label: '昨天 · 12/27', kind: 'day', ids: ['y1'] },
+      { key: 'day:2026-12-25', label: '12/25 · 周五', kind: 'day', ids: ['d3'] },
+      { key: 'month:2026-12', label: '2026-12 (更早)', kind: 'month', ids: ['m1'] },
+      { key: 'month:2026-11', label: '2026-11', kind: 'month', ids: ['m2'] },
+      { key: 'unknown', label: '未知时间', kind: 'month', ids: ['u1'] },
+    ],
+  )
+
+  const enGroups = groupSessionsByDate(sessions, ref, false)
+  assert.deepEqual(
+    enGroups.map(g => g.label),
+    ['Today · 12/28', 'Yesterday · 12/27', '12/25 · Fri', '2026-12 (Earlier)', '2026-11', 'Unknown date'],
+  )
 })
