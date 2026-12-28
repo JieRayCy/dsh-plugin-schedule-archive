@@ -1,0 +1,3 @@
+- insert:
+    - id: schedule-archive
+      name: dsh-plugin-schedule-archive

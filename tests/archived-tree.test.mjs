@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  buildArchivedGroups,
+  currentMainSessionId,
+  formatShortDate,
+  pathBasename,
+} from '../src/client/archived-tree.js'
+
+test('buildArchivedGroups groups archived sessions by workspace, sorts by recency, and hides empty groups', () => {
+  const workspaceSnapshot = {
+    archivedSessionIds: ['s1', 's2', 's3', 's_sub', 's_blank', 's_orphan'],
+    items: [
+      {
+        workspaceId: 'ws-app',
+        title: 'my-app',
+        path: '/home/user/my-app',
+        sessionIds: ['s1', 's2', 's_active', 's_sub', 's_blank'],
+      },
+      {
+        workspaceId: 'ws-empty',
+        title: 'empty-ws',
+        path: '/home/user/empty-ws',
+        sessionIds: ['s_active_only'],
+      },
+      {
+        workspaceId: 'ws-docs',
+        title: '',
+        path: '/home/user/docs',
+        sessionIds: ['s3'],
+      },
+    ],
+  }
+
+  const sessionList = {
+    byId: {
+      s1: { id: 's1', displayTitle: 'Issue #142 Fix', updatedAt: 1000, blank: false },
+      s2: { id: 's2', displayTitle: 'Daily Report', updatedAt: 3000, blank: false },
+      s3: { id: 's3', displayTitle: 'Docs Refactor', updatedAt: 2000, blank: false },
+      s_active: { id: 's_active', displayTitle: 'Active Chat', updatedAt: 4000, blank: false },
+      s_active_only: { id: 's_active_only', displayTitle: 'Only Active', updatedAt: 4500, blank: false },
+      s_sub: { id: 's_sub', displayTitle: 'Subagent', updatedAt: 5000, blank: false, origin: 'subagent' },
+      s_blank: { id: 's_blank', displayTitle: 'Blank', updatedAt: 6000, blank: true },
+      s_orphan: { id: 's_orphan', displayTitle: 'Orphaned Archive', updatedAt: 1500, blank: false },
+    },
+  }
+
+  const full = buildArchivedGroups(workspaceSnapshot, sessionList, '', 'Ungrouped')
+  assert.equal(full.totalCount, 4)
+  assert.deepEqual(
+    full.groups.map(g => ({ key: g.key, label: g.label, ids: g.sessions.map(s => s.id) })),
+    [
+      { key: 'ws-app', label: 'my-app', ids: ['s2', 's1'] },
+      { key: 'ws-docs', label: 'docs', ids: ['s3'] },
+      { key: '__ungrouped__', label: 'Ungrouped', ids: ['s_orphan'] },
+    ],
+  )
+
+  const filteredByTitle = buildArchivedGroups(workspaceSnapshot, sessionList, 'Issue #142', 'Ungrouped')
+  assert.equal(filteredByTitle.totalCount, 4)
+  assert.equal(filteredByTitle.groups.length, 1)
+  assert.deepEqual(filteredByTitle.groups[0].sessions.map(s => s.id), ['s1'])
+
+  const filteredByWorkspace = buildArchivedGroups(workspaceSnapshot, sessionList, 'docs', 'Ungrouped')
+  assert.equal(filteredByWorkspace.groups.length, 1)
+  assert.equal(filteredByWorkspace.groups[0].key, 'ws-docs')
+})
+
+test('currentMainSessionId resolves parent root session for subagents', () => {
+  const sessionList = {
+    byId: {
+      root: { id: 'root', retainedBy: {} },
+      child: { id: 'child', origin: 'subagent', parentId: 'root', retainedBy: { mainView: 1 } },
+    },
+  }
+  assert.equal(currentMainSessionId(sessionList), 'root')
+})
+
+test('formatShortDate formats same-day as HH:mm and older dates as M/D', () => {
+  const ref = new Date(2026, 11, 28, 10, 30, 0).getTime()
+  const sameDay = new Date(2026, 11, 28, 9, 5, 0).getTime()
+  const earlier = new Date(2026, 11, 25, 18, 10, 0).getTime()
+
+  assert.equal(formatShortDate(sameDay, ref), '09:05')
+  assert.equal(formatShortDate(earlier, ref), '12/25')
+  assert.equal(pathBasename('/home/user/docs/'), 'docs')
+})
