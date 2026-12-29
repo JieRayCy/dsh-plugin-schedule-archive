@@ -1,13 +1,22 @@
 import React from 'react'
 import ReactDOM from 'react-dom'
-import { createArchivedHostComponent, createArchivedSectionComponent } from './archived-tree.js'
+import {
+  createArchivedHostComponent,
+  createArchivedOpenController,
+  createArchivedSectionComponent,
+} from './archived-tree.js'
 import { ARCHIVED_CSS } from './styles.js'
 
 export var inject = ['slots', 'workspaces', 'sessions', 'uiWorkspace']
 
 export function apply(ctx) {
-  var ArchivedTreeSection = createArchivedSectionComponent(React, ctx)
+  var navGuard = createArchivedOpenController(ctx.uiWorkspace, ctx.workspaces)
+  var ArchivedTreeSection = createArchivedSectionComponent(React, ctx, navGuard.openArchivedSession)
   var ArchivedTreeHost = createArchivedHostComponent(React, ReactDOM, ArchivedTreeSection)
+
+  ctx.effect(function () {
+    return navGuard.install()
+  }, 'schedule-archive: archived navigation guard')
 
   ctx.effect(function () {
     var style = document.createElement('style')

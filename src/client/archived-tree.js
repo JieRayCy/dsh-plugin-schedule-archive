@@ -330,7 +330,69 @@ function makeSvgIcon(React, className, viewBox, children) {
   )
 }
 
-export function createArchivedSectionComponent(React, ctx) {
+export function createArchivedOpenController(uiWorkspace, workspaces) {
+  var allowedArchivedId
+  var installed = false
+  var hadOwn = false
+  var original
+
+  function install() {
+    if (installed || !uiWorkspace || typeof uiWorkspace.clearArchivedCurrent !== 'function') {
+      return function () {}
+    }
+    hadOwn = Object.prototype.hasOwnProperty.call(uiWorkspace, 'clearArchivedCurrent')
+    original = uiWorkspace.clearArchivedCurrent
+    installed = true
+
+    uiWorkspace.clearArchivedCurrent = function () {
+      var current = this && this.mainReference ? this.mainReference.sessionId : undefined
+      if (current !== undefined && current === allowedArchivedId) {
+        var snapshot = workspaces && workspaces.list && typeof workspaces.list.getSnapshot === 'function'
+          ? workspaces.list.getSnapshot()
+          : undefined
+        var stillArchived = Boolean(
+          snapshot
+          && Array.isArray(snapshot.archivedSessionIds)
+          && snapshot.archivedSessionIds.indexOf(current) !== -1
+        )
+        if (stillArchived) return false
+        allowedArchivedId = undefined
+        return false
+      }
+      if (allowedArchivedId !== undefined && current !== allowedArchivedId) {
+        allowedArchivedId = undefined
+      }
+      return original.apply(this, arguments)
+    }
+
+    return function () {
+      if (!installed) return
+      installed = false
+      allowedArchivedId = undefined
+      if (hadOwn) uiWorkspace.clearArchivedCurrent = original
+      else delete uiWorkspace.clearArchivedCurrent
+    }
+  }
+
+  function openArchivedSession(sessionId) {
+    if (!uiWorkspace || typeof uiWorkspace.openSession !== 'function') return
+    allowedArchivedId = sessionId
+    try {
+      uiWorkspace.openSession(sessionId)
+    } catch (err) {
+      var activeId = uiWorkspace.mainReference ? uiWorkspace.mainReference.sessionId : undefined
+      if (activeId !== sessionId) allowedArchivedId = undefined
+      throw err
+    }
+  }
+
+  return {
+    install: install,
+    openArchivedSession: openArchivedSession,
+  }
+}
+
+export function createArchivedSectionComponent(React, ctx, openSessionOverride) {
   return function ArchivedTreeSection() {
     var workspaceSnapshot = useObservableSnapshot(React, ctx.workspaces.list)
     var sessionList = useObservableSnapshot(React, ctx.sessions.list)
@@ -593,12 +655,16 @@ export function createArchivedSectionComponent(React, ctx) {
                         tabIndex: 0,
                         className: 'dsh-schedule-archive-row' + (selected ? ' is-selected' : ''),
                         title: label,
-                        onClick: function () { ctx.uiWorkspace.openSession(session.id) },
+                        onClick: function () {
+                          if (typeof openSessionOverride === 'function') openSessionOverride(session.id)
+                          else ctx.uiWorkspace.openSession(session.id)
+                        },
                         onKeyDown: function (e) {
                           if (e.target !== e.currentTarget) return
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault()
-                            ctx.uiWorkspace.openSession(session.id)
+                            if (typeof openSessionOverride === 'function') openSessionOverride(session.id)
+                            else ctx.uiWorkspace.openSession(session.id)
                           }
                         },
                       },

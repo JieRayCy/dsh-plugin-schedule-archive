@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   buildArchivedGroups,
+  createArchivedOpenController,
   currentMainSessionId,
   formatShortDate,
   groupSessionsByDate,
@@ -119,4 +120,68 @@ test('groupSessionsByDate buckets recent 7 days daily and older sessions by mont
 
   const future = [{ id: 'f1', updatedAt: new Date(2026, 11, 29, 8, 0, 0).getTime() }]
   assert.equal(groupSessionsByDate(future, ref, true)[0].label, '12/29 · 周二')
+})
+
+test('createArchivedOpenController keeps explicitly opened archived session open across immediate reconcile', () => {
+  let archivedIds = ['arch-1']
+  let clearCount = 0
+
+  class MockUiWorkspace {
+    constructor() {
+      this.mainReference = { sessionId: 'active-1' }
+    }
+
+    openSession(id) {
+      this.mainReference = { sessionId: id }
+      // Simulate UiWorkspaceService releasing the previous session, which synchronously
+      // notifies sessions.list -> watchNavigation() -> clearArchivedCurrent().
+      this.clearArchivedCurrent()
+    }
+
+    clearArchivedCurrent() {
+      const current = this.mainReference && this.mainReference.sessionId
+      if (current === undefined || !archivedIds.includes(current)) return false
+      this.mainReference = undefined
+      clearCount += 1
+      return true
+    }
+  }
+
+  const workspaces = { list: { getSnapshot: () => ({ archivedSessionIds: archivedIds }) } }
+  const uiWorkspace = new MockUiWorkspace()
+  const controller = createArchivedOpenController(uiWorkspace, workspaces)
+  const dispose = controller.install()
+
+  // First click on archived session while active session is open must keep it open.
+  controller.openArchivedSession('arch-1')
+  assert.equal(uiWorkspace.mainReference.sessionId, 'arch-1')
+  assert.equal(clearCount, 0)
+
+  // Subsequent background store updates keep viewing the archived session.
+  assert.equal(uiWorkspace.clearArchivedCurrent(), false)
+  assert.equal(uiWorkspace.mainReference.sessionId, 'arch-1')
+
+  // Switching to an active session resets the guard; archiving it later still clears.
+  uiWorkspace.openSession('active-2')
+  assert.equal(uiWorkspace.mainReference.sessionId, 'active-2')
+  archivedIds = ['arch-1', 'active-2']
+  assert.equal(uiWorkspace.clearArchivedCurrent(), true)
+  assert.equal(uiWorkspace.mainReference, undefined)
+  assert.equal(clearCount, 1)
+
+  // Unarchiving then re-archiving a viewed session clears it on re-archive.
+  archivedIds = ['arch-1']
+  controller.openArchivedSession('arch-1')
+  archivedIds = []
+  assert.equal(uiWorkspace.clearArchivedCurrent(), false)
+  archivedIds = ['arch-1']
+  assert.equal(uiWorkspace.clearArchivedCurrent(), true)
+  assert.equal(uiWorkspace.mainReference, undefined)
+  assert.equal(clearCount, 2)
+
+  // Disposing restores the prototype behavior.
+  dispose()
+  uiWorkspace.openSession('arch-1')
+  assert.equal(uiWorkspace.mainReference, undefined)
+  assert.equal(clearCount, 3)
 })
