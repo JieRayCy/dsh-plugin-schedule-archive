@@ -332,6 +332,7 @@ function makeSvgIcon(React, className, viewBox, children) {
 
 export function createArchivedOpenController(uiWorkspace, workspaces) {
   var allowedArchivedId
+  var openingId
   var installed = false
   var hadOwn = false
   var original
@@ -345,6 +346,9 @@ export function createArchivedOpenController(uiWorkspace, workspaces) {
     installed = true
 
     uiWorkspace.clearArchivedCurrent = function () {
+      // During replaceMain(), sessions.retain() notifies sessions.list synchronously before
+      // mainReference is reassigned from the previous session, so keep the guard intact.
+      if (openingId !== undefined) return false
       var current = this && this.mainReference ? this.mainReference.sessionId : undefined
       if (current !== undefined && current === allowedArchivedId) {
         var snapshot = workspaces && workspaces.list && typeof workspaces.list.getSnapshot === 'function'
@@ -369,6 +373,7 @@ export function createArchivedOpenController(uiWorkspace, workspaces) {
       if (!installed) return
       installed = false
       allowedArchivedId = undefined
+      openingId = undefined
       if (hadOwn) uiWorkspace.clearArchivedCurrent = original
       else delete uiWorkspace.clearArchivedCurrent
     }
@@ -376,13 +381,16 @@ export function createArchivedOpenController(uiWorkspace, workspaces) {
 
   function openArchivedSession(sessionId) {
     if (!uiWorkspace || typeof uiWorkspace.openSession !== 'function') return
+    openingId = sessionId
     allowedArchivedId = sessionId
     try {
       uiWorkspace.openSession(sessionId)
-    } catch (err) {
+    } finally {
+      openingId = undefined
       var activeId = uiWorkspace.mainReference ? uiWorkspace.mainReference.sessionId : undefined
-      if (activeId !== sessionId) allowedArchivedId = undefined
-      throw err
+      if (activeId !== sessionId && allowedArchivedId === sessionId) {
+        allowedArchivedId = undefined
+      }
     }
   }
 

@@ -132,9 +132,13 @@ test('createArchivedOpenController keeps explicitly opened archived session open
     }
 
     openSession(id) {
+      // Mirror UiWorkspaceService.replaceMain():
+      // 1. sessions.retain(target) notifies sessions.list -> reconcile() -> clearArchivedCurrent()
+      //    while mainReference still points to the previous session.
+      this.clearArchivedCurrent()
+      // 2. mainReference moves to target, then recentViews.show() and previous?.release()
+      //    notify sessions.list -> reconcile() -> clearArchivedCurrent() again.
       this.mainReference = { sessionId: id }
-      // Simulate UiWorkspaceService releasing the previous session, which synchronously
-      // notifies sessions.list -> watchNavigation() -> clearArchivedCurrent().
       this.clearArchivedCurrent()
     }
 
